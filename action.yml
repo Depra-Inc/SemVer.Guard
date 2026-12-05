@@ -32,7 +32,34 @@ runs:
           echo "Package does not exist on npm. Return new version."
           echo "increased=true" >> $GITHUB_OUTPUT
           echo "version=${commit_version}" >> $GITHUB_OUTPUT
-        elif [ "$(npx semver compare $commit_version $latest_version)" -le 0 ]; then
+          exit 0
+        fi
+
+        comparison=$(COMMIT_VERSION="$commit_version" LATEST_VERSION="$latest_version" node -e '
+          const parse = (value) => {
+            const match = /^([0-9]+)[.]([0-9]+)[.]([0-9]+)(?:-([0-9A-Za-z.-]+))?(?:[+].*)?$/.exec(String(value).trim());
+            if (!match) { console.error("Not a semantic version: " + value); process.exit(1); }
+            return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4] ? match[4].split(".") : null };
+          };
+          const identifiers = (a, b) => {
+            for (let i = 0; i < Math.max(a.length, b.length); i++) {
+              if (a[i] === undefined) return -1;
+              if (b[i] === undefined) return 1;
+              const x = /^[0-9]+$/.test(a[i]), y = /^[0-9]+$/.test(b[i]);
+              if (x && y && Number(a[i]) !== Number(b[i])) return Number(a[i]) > Number(b[i]) ? 1 : -1;
+              if (x !== y) return x ? -1 : 1;
+              if (!x && a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+            }
+            return 0;
+          };
+          const a = parse(process.env.COMMIT_VERSION), b = parse(process.env.LATEST_VERSION);
+          for (let i = 0; i < 3; i++) {
+            if (a.core[i] !== b.core[i]) { console.log(a.core[i] > b.core[i] ? 1 : -1); process.exit(0); }
+          }
+          console.log(a.pre && b.pre ? identifiers(a.pre, b.pre) : a.pre ? -1 : b.pre ? 1 : 0);
+        ')
+
+        if [ "$comparison" -le 0 ]; then
           echo "Version must be greater than ${latest_version}! Stopping job."
           echo "increased=false" >> $GITHUB_OUTPUT
         else
